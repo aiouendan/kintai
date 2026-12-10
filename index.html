@@ -171,6 +171,13 @@
   @keyframes pop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
   .result h2 { font-size: 28px; font-weight: 700; margin-bottom: 10px; }
   .result .muted { max-width: 360px; margin: 0 auto; }
+  .result.has-chara { padding-top: 6vh; }
+  .result .chara { width: 190px; height: 190px; display: block; margin: 0 auto 4px; }
+  .result .bubble { display: inline-block; flex: none; max-width: 360px; margin: 14px auto 16px; text-align: left; }
+  .result .bubble::before { left: 50%; top: -8px; margin: 0 0 0 -7px; border-left: 1px solid var(--line); border-bottom: 0; border-top: 1px solid var(--line); }
+  .result .bubble p { font-size: 20px; text-align: center; }
+  .result .fortune { justify-content: center; }
+  .result .muted { font-size: 13px; }
 
   /* ---------- 端末登録 ---------- */
   .setup { padding-top: 8vh; }
@@ -241,14 +248,6 @@
       <span class="chip">有給残 <b id="plLeft"></b> 日</span>
     </div>
 
-    <div class="cheer">
-      <img id="cheerImg" class="chara" alt="" onerror="this.style.visibility='hidden'">
-      <div class="bubble">
-        <p id="cheerText"></p>
-        <div class="fortune"><span>今日の運勢 <b id="fortuneLuck"></b></span><span>ラッキー <b id="fortuneItem"></b></span></div>
-      </div>
-    </div>
-
     <div class="punch">
       <button class="tile tile-in" onclick="send('出勤')">
         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg>
@@ -279,9 +278,14 @@
 
   <!-- 結果 -->
   <section id="result" class="screen">
-    <div class="result">
+    <div id="resultBox" class="result">
       <div id="resultBadge" class="badge wait"></div>
+      <img id="cheerImg" class="chara" alt="" style="display:none" onerror="this.style.display='none'">
       <h2 id="resultTitle"></h2>
+      <div id="cheerBubble" class="bubble" style="display:none">
+        <p id="cheerText"></p>
+        <div class="fortune"><span>今日の運勢 <b id="fortuneLuck"></b></span><span>ラッキー <b id="fortuneItem"></b></span></div>
+      </div>
       <p id="resultMsg" class="muted"></p>
     </div>
   </section>
@@ -345,14 +349,19 @@
     return mm ? hh + '時間' + mm + '分' : hh + '時間';
   }
 
-  function buildCheer(stats, paidLeaveLeft) {
+  // type = 押されたボタン（出勤／退勤／有給）
+  function buildCheer(type, stats, paidLeaveLeft) {
+    if (type.indexOf('有給') !== -1) {
+      const L = [['special_holiday', '素敵な休日を過ごしてね'], ['back_nonbiri', 'ゆっくり休んでね'], ['back_overtime', 'しっかりリフレッシュしてね']];
+      const p = L[Math.floor(Math.random() * L.length)];
+      return { img: 'img/' + p[0] + '.png', text: p[1] };
+    }
     const now = new Date();
     const h = now.getHours(), mon = now.getMonth() + 1, day = now.getDate(), wd = now.getDay();
-    const s = stats || {};
-    const leaving = !!(s.todayIn && !s.todayOut); // 出勤済みなら、これから退勤する人とみなす
+    const s = Object.assign({}, stats || {});
     const pool = [];
     const add = (w, img, text) => pool.push([w, img, text]);
-    const go = !leaving;
+    const go = type === '出勤';
 
     // 季節（イラストつき）
     const season = (mon === 12 || mon <= 2) ? 'winter' : mon <= 5 ? 'spring' : mon === 6 ? 'rainy' : mon <= 8 ? 'summer' : 'autumn';
@@ -384,6 +393,7 @@
     // 勤務実態
     if (!go && s.todayHours >= 9) add(8, 'back_daikatsuyaku', '今日は' + Math.floor(s.todayHours) + '時間以上。今日も大活躍だったね');
     else if (!go && s.todayHours > 0) add(3, 'back_yoku', '今日は' + fmtHours(s.todayHours) + '。よく頑張ったね');
+    if (go && !s.todayIn && s.streak != null) s.streak = s.streak + 1; // 今日の出勤を含めた連続日数
     if (s.streak >= 5) add(7, go ? 'cheer_muri' : 'back_overtime', go ? '今日で' + s.streak + '日連続。無理しないでね' : s.streak + '日連続の勤務、ゆっくり休んでね');
     else if (s.streak >= 3 && go) add(3, 'cheer_ouen', s.streak + '日連続ありがとう。応援しているよ！');
     if (s.gapDays >= 4 && go) add(8, 'go_welcome', 'おかえりなさい！元気な顔が見られてうれしい！');
@@ -394,10 +404,10 @@
 
     // いつもの挨拶（イラストの対になっている言葉）
     (go ? [
-      ['go_normal', 'おはようございます！'], ['go_ohayo', 'おはよう！'], ['go_yoroshiku', '今日もよろしくお願いします'],
+      ['go_yoroshiku', '今日もよろしくお願いします'],
       ['go_ganbatte', '今日も頑張ってね！'], ['go_genki', '今日も元気にいこう！'], ['go_aete', '今日も会えてうれしいな'],
       ['go_safe', '今日も一日ご安全に！'], ['go_egao', '笑顔でスタート！'], ['go_good_day', '今日もいい一日にしよう'],
-      ['go_monday', '一緒に頑張ろう！'], ['go_yukkuri', '慌てず、ゆっくりいこう'], ['go_tayori', '今日も頼りにしています'],
+      ['go_monday', '一緒に頑張ろう！'], ['go_yukkuri', '慰てず、ゆっくりいこう'], ['go_tayori', '今日も頼りにしています'],
       ['go_muri_sezu', '無理せず頑張ってね'], ['go_welcome', '元気な顔が見られてうれしい！'],
       ['cheer_ganbatte', '頑張ってね！'], ['cheer_ouen', '応援しているよ！'], ['cheer_fight', 'ファイト！'],
       ['cheer_daijobu', '大丈夫、大丈夫！'], ['cheer_anzen', '安全第一だよ！'], ['cheer_teinei', '焦らず丁寧にね'],
@@ -410,6 +420,7 @@
       ['back_nonbiri', 'おうちでのんびりしてね'], ['back_daikatsuyaku', '今日も大活躍だったね'], ['back_towel', '温かいお風呂に入ってね'],
       ['back_normal', '明日も笑顔で会おうね'], ['cheer_arigato', 'いつもありがとう！'], ['cheer_tasakaru', 'いつも助かっています']
     ]).forEach(p => add(1, p[0], p[1]));
+    if (go && h < 11) { add(1, 'go_normal', 'おはようございます！'); add(1, 'go_ohayo', 'おはよう！'); }
 
     // 重み付きでランダムに1つ選ぶ
     const total = pool.reduce((a, p) => a + p[0], 0);
@@ -453,12 +464,12 @@
   }
 
   /* ---------- 記念日のお祝い ---------- */
-  let currentStats = null;
+  let currentStats = null, currentEmp = null;
   function milestone(type, s) {
     if (!s || type !== '出勤') return '';
     const streak = (s.todayIn ? s.streak : s.streak + 1);
-    if ([5, 10, 20, 30, 50, 100].indexOf(streak) !== -1) return '🎉 ' + streak + '日連続出勤！耐荷重OK！';
-    if (!s.todayIn && s.monthDays + 1 === 20) return '🎉 今月20日目！最高！やった！';
+    if ([5, 10, 20, 30, 50, 100].indexOf(streak) !== -1) return '🎉 ' + streak + '日連続出勤！いつもありがとう';
+    if (!s.todayIn && s.monthDays + 1 === 20) return '🎉 今月20日目の出勤！';
     return '';
   }
 
@@ -467,8 +478,21 @@
     $('scanMsg').textContent = text || '';
   }
 
-  function showResult(kind, title, msg) {
+  function showResult(kind, title, msg, cheer) {
     const b = $('resultBadge');
+    const ci = $('cheerImg');
+    $('resultBox').classList.toggle('has-chara', !!cheer);
+    b.style.display = cheer ? 'none' : '';
+    ci.style.display = cheer ? 'block' : 'none';
+    $('cheerBubble').style.display = cheer ? 'inline-block' : 'none';
+    if (cheer) {
+      ci.src = cheer.img;
+      ci.style.animation = 'none'; void ci.offsetWidth; ci.style.animation = '';
+      $('cheerText').textContent = cheer.text;
+      const f = todaysFortune(cheer.name || '');
+      $('fortuneLuck').textContent = f.luck;
+      $('fortuneItem').textContent = f.item;
+    }
     b.className = 'badge ' + kind;
     b.innerHTML = kind === 'ok' ? ICON_OK : kind === 'err' ? ICON_ERR : '';
     $('resultTitle').textContent = title;
@@ -570,15 +594,7 @@
       $('greet').textContent = greeting();
       $('empName').textContent = emp.name;
       $('plLeft').textContent = Number(emp.paidLeaveLeft).toFixed(1);
-      const cheer = buildCheer(emp.stats, emp.paidLeaveLeft);
-      const ci = $('cheerImg');
-      ci.style.visibility = '';
-      ci.src = cheer.img;
-      ci.style.animation = 'none'; void ci.offsetWidth; ci.style.animation = '';
-      $('cheerText').textContent = cheer.text;
-      const fortune = todaysFortune(emp.name);
-      $('fortuneLuck').textContent = fortune.luck;
-      $('fortuneItem').textContent = fortune.item;
+      currentEmp = emp;
       currentStats = emp.stats || null;
       $('leaveDate').value = today();
       setScanMsg('');
@@ -615,12 +631,12 @@
   }
 
   /* ---------- 打刻送信 ---------- */
-  // 完了画面の見出し（鈴木紙器スタンプの言葉から、毎回ランダム）
+  // 完了画面の見出し（何を記録したかがすぐ分かる言葉）
   const DONE_TITLES = {
-    '出勤': ['本日出荷します！', '到着しました！', 'まかせて！', '組み立て完了！'],
-    '退勤': ['納品完了！', '完了しました！', 'おつかれさまです！', '検品合格！'],
-    '有給_全休': ['ZZZ（保管中）', 'ほっこり休んでね'],
-    '有給_半休': ['ほっこり休んでね', 'ZZZ（ちょっと保管中）']
+    '出勤': ['出勤しました'],
+    '退勤': ['退勤しました'],
+    '有給_全休': ['有給を登録しました'],
+    '有給_半休': ['半休を登録しました']
   };
   function doneTitle(type) {
     const list = DONE_TITLES[type] || ['完了しました！'];
@@ -649,18 +665,25 @@
     try {
       const json = await api('record', { token: token, type: type, date: date });
       lastDone = { token: token, at: Date.now() };
-      showResult('ok', milestone(type, currentStats) || doneTitle(type), json.message);
+      const cheer = buildCheer(type, currentStats, currentEmp ? currentEmp.paidLeaveLeft : 0);
+      cheer.name = currentEmp ? currentEmp.name : '';
+      showResult('ok', milestone(type, currentStats) || doneTitle(type), json.message, cheer);
       confetti();
-      setTimeout(resetToScan, 3000);
+      resultTimer = setTimeout(resetToScan, 6000);
     } catch (err) {
       if (handleKioskError(err)) return;
-      showResult('err', 'ガーン…記録できませんでした', err.message);
-      setTimeout(resetToScan, 4000);
+      showResult('err', '記録できませんでした', err.message);
+      resultTimer = setTimeout(resetToScan, 4000);
     }
   }
 
+  // 結果画面はタップでもすぐ待ち受けに戻る
+  let resultTimer = null;
+  $('result').addEventListener('click', () => { if ($('resultBadge').className.indexOf('wait') === -1) resetToScan(); });
+
   function resetToScan() {
     resetTimers();
+    clearTimeout(resultTimer);
     currentToken = null;
     busy = false;
     sending = false;
