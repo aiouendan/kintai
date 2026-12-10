@@ -97,6 +97,22 @@
   }
   .chip b { font-size: 17px; color: var(--ink); font-variant-numeric: tabular-nums; }
 
+  .cheer {
+    display: flex; gap: 12px; align-items: flex-start;
+    background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+    padding: 14px 16px; margin-bottom: 12px;
+  }
+  .cheer .ico { font-size: 22px; line-height: 1.3; }
+  .cheer p { font-size: 15px; font-weight: 600; line-height: 1.6; }
+  .fortune {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;
+    font-size: 12px; color: var(--muted);
+  }
+  .fortune span { padding: 3px 9px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); }
+  .fortune b { color: var(--accent); }
+
+  .confetti { position: fixed; top: -12px; width: 9px; height: 14px; border-radius: 2px; pointer-events: none; z-index: 10; }
+
   .punch { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .tile {
     position: relative; text-align: left; color: #fff; border-radius: var(--radius);
@@ -218,6 +234,14 @@
       <span class="chip">有給残 <b id="plLeft"></b> 日</span>
     </div>
 
+    <div class="cheer">
+      <span id="cheerIco" class="ico"></span>
+      <div>
+        <p id="cheerText"></p>
+        <div class="fortune"><span>今日の運勢 <b id="fortuneLuck"></b></span><span>ラッキー <b id="fortuneItem"></b></span></div>
+      </div>
+    </div>
+
     <div class="punch">
       <button class="tile tile-in" onclick="send('出勤')">
         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg>
@@ -305,6 +329,127 @@
     if (h < 11) return 'おはようございます';
     if (h < 17) return 'こんにちは';
     return 'おつかれさまです';
+  }
+
+  /* ---------- 励ましメッセージ（AIは使わず、ルールで組み合わせて作る） ---------- */
+  // stats はサーバーから届く勤務実態。届かない場合（古いApps Script）は季節・時間帯だけで作る
+  function fmtHours(h) {
+    const hh = Math.floor(h), mm = Math.round((h - hh) * 60);
+    return mm ? hh + '時間' + mm + '分' : hh + '時間';
+  }
+
+  function buildCheer(stats, paidLeaveLeft) {
+    const now = new Date();
+    const h = now.getHours(), mon = now.getMonth() + 1, day = now.getDate(), wd = now.getDay();
+    const s = stats || {};
+    const leaving = !!(s.todayIn && !s.todayOut); // 出勤済みなら、これから退勤する人とみなす
+    const pool = [];
+    const add = (w, text) => pool.push([w, text]);
+
+    // 季節
+    const season = (mon === 12 || mon <= 2) ? 'winter' : mon <= 5 ? 'spring' : mon === 6 ? 'rainy' : mon <= 8 ? 'summer' : 'autumn';
+    const SEASON = {
+      winter: { ico: '❄️',
+        go:   ['寒い中、来てくれてありがとう。温かくしていきましょう', '空気が乾燥しています。こまめに水分補給を', '手先が冷える季節。無理せずいきましょう'],
+        back: ['寒い中おつかれさま。温かいものでほっとしてください', '日が短い季節です。帰り道に気をつけて', '冷えないうちに、あったかくして帰りましょう'] },
+      spring: { ico: '🌸',
+        go:   ['春の陽気に負けず、今日もいい一日を', '新しい季節。いいスタートを切りましょう'],
+        back: ['季節の変わり目です。ゆっくり休んでくださいね', '春の夕方は気持ちいい。おつかれさまでした'] },
+      rainy:  { ico: '☔️',
+        go:   ['雨の中ありがとう。足元に気をつけて', 'じめじめに負けず、今日もよろしくお願いします'],
+        back: ['湿気で疲れやすい時期。今日はゆっくりと', '雨の日もおつかれさま。気をつけて帰ってね'] },
+      summer: { ico: '☀️',
+        go:   ['暑い中ありがとう。水分補給を忘れずに', '夏バテ注意。こまめに休憩しましょう'],
+        back: ['暑い一日おつかれさま。しっかり水分をとってね', '今日もよく頑張りました。冷たいもので一息を'] },
+      autumn: { ico: '🍁',
+        go:   ['過ごしやすい季節。今日も一日よろしくお願いします', '朝晩冷えてきました。体調に気をつけて'],
+        back: ['秋の夜長、ゆっくり休んでください', '実りの秋。今日の頑張りもきっと実ります'] }
+    };
+    SEASON[season][leaving ? 'back' : 'go'].forEach(t => add(2, t));
+
+    // 特別な日・曜日
+    if (mon === 12 && (day === 24 || day === 25)) add(5, leaving ? 'メリークリスマス。素敵な夜を' : 'メリークリスマス。今日もよろしくお願いします');
+    if (mon === 12 && day >= 26) add(5, leaving ? '年の瀬までおつかれさま。今年も本当にありがとう' : '今年もあと少し。ラストスパート、一緒にいきましょう');
+    if (mon === 1 && day <= 7) add(5, leaving ? '新年早々おつかれさまでした' : '今年もよろしくお願いします。いい一年にしましょう');
+    if (wd === 1 && !leaving) add(3, '新しい一週間のスタート。マイペースでいきましょう');
+    if (wd === 5 && leaving) add(4, '今週もおつかれさまでした。いい週末を');
+    if (wd === 0 || wd === 6) add(3, leaving ? '休日の勤務、本当にありがとう' : 'お休みの日にありがとう。とても助かります');
+
+    // 時間帯
+    if (!leaving && h < 8) add(3, '早くからありがとう。今日もいい一日になりますように');
+    if (leaving && h >= 21) add(4, '遅くまで本当におつかれさま。気をつけて帰ってね');
+
+    // 勤務実態
+    if (leaving && s.todayHours >= 9) add(7, '今日は' + Math.floor(s.todayHours) + '時間以上。長い一日、本当におつかれさま');
+    else if (leaving && s.todayHours > 0) add(3, '今日は' + fmtHours(s.todayHours) + 'の勤務でした。おつかれさま');
+    if (s.streak >= 5) add(6, leaving ? s.streak + '日連続の勤務、本当におつかれさま' : '今日で' + s.streak + '日連続。無理しすぎないでくださいね');
+    else if (s.streak >= 3 && !leaving) add(3, s.streak + '日連続ありがとう。その調子です');
+    if (s.gapDays >= 4 && !leaving) add(6, 'おかえりなさい。また一緒に頑張りましょう');
+    if (s.monthDays === 0 && !leaving) add(4, '今月初めての出勤。今月もよろしくお願いします');
+    else if (s.monthDays >= 15) add(3, '今月はもう' + s.monthDays + '日。いつも支えてくれてありがとう');
+    if (s.monthOvertime >= 20) add(6, '今月は残業が' + Math.round(s.monthOvertime) + '時間。しっかり休んでくださいね');
+    if (paidLeaveLeft >= 10 && !leaving) add(2, '有給があと' + Number(paidLeaveLeft).toFixed(1) + '日。たまにはリフレッシュも大切です');
+
+    // ゆるい一言（Fun）
+    (leaving
+      ? ['退勤ボタンを押す瞬間、今日いちばんいい顔してます', '今日の仕事はここまで。続きは明日の自分におまかせ', 'おつかれさまでした。今日のごはん、少し豪華にしてもいい日です', '本日の任務、完了。かっこよかったです']
+      : ['えらい。来ただけでえらい', '出勤ボタン、今日もあなたを待っていました', '本日のあなた、だいたい最高です', 'QRの読み取り、今日も完璧でした']
+    ).forEach(t => add(1.5, t));
+
+    // いつでも使える言葉
+    (leaving
+      ? ['今日もありがとう。ゆっくり休んでね', 'おつかれさまでした。また明日', '今日の頑張り、ちゃんと伝わっています']
+      : ['今日もよろしくお願いします', 'いてくれると心強い。今日も一日よろしく', 'いい一日になりますように']
+    ).forEach(t => add(1, t));
+
+    // 重み付きでランダムに1つ選ぶ
+    const total = pool.reduce((a, p) => a + p[0], 0);
+    let r = Math.random() * total;
+    let text = pool[0][1];
+    for (const p of pool) { if ((r -= p[0]) < 0) { text = p[1]; break; } }
+    return { ico: SEASON[season].ico, text: text };
+  }
+
+  /* ---------- 今日の運勢（名前と日付で決まるので、同じ日は何度読んでも同じ） ---------- */
+  function hashStr(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function todaysFortune(name) {
+    const h = hashStr(name + '|' + today());
+    const LUCK = ['大吉', '大吉', '中吉', '中吉', '中吉', '小吉', '小吉', '吉', '吉', '末吉'];
+    const ITEM = ['温かいお茶', 'のど飴', 'チョコレート', '青いペン', '深呼吸', 'ハンカチ', 'コーヒー', '笑顔', 'みかん',
+                  'ストレッチ', '付箋', '早めの休憩', 'おにぎり', '好きな曲', '整理整頓', 'あいさつ', '窓の外の景色', '甘いパン'];
+    return { luck: LUCK[h % LUCK.length], item: ITEM[(h >>> 8) % ITEM.length] };
+  }
+
+  /* ---------- 紙吹雪 ---------- */
+  function confetti() {
+    const colors = ['#0F7B5F', '#1E2A44', '#A86A12', '#E8B04B', '#7FB8A4', '#C2410C'];
+    for (let i = 0; i < 36; i++) {
+      const el = document.createElement('i');
+      el.className = 'confetti';
+      el.style.left = (Math.random() * 100) + 'vw';
+      el.style.background = colors[i % colors.length];
+      document.body.appendChild(el);
+      const drift = (Math.random() - .5) * 160;
+      const anim = el.animate([
+        { transform: 'translate(0,0) rotate(0deg)', opacity: 1 },
+        { transform: 'translate(' + drift + 'px,' + (window.innerHeight * (.6 + Math.random() * .5)) + 'px) rotate(' + (360 + Math.random() * 540) + 'deg)', opacity: 0 }
+      ], { duration: 1600 + Math.random() * 1200, delay: Math.random() * 250, easing: 'cubic-bezier(.2,.6,.4,1)' });
+      anim.onfinish = () => el.remove();
+    }
+  }
+
+  /* ---------- 記念日のお祝い ---------- */
+  let currentStats = null;
+  function milestone(type, s) {
+    if (!s || type !== '出勤') return '';
+    const streak = (s.todayIn ? s.streak : s.streak + 1);
+    if ([5, 10, 20, 30, 50, 100].indexOf(streak) !== -1) return '🎉 ' + streak + '日連続出勤！';
+    if (!s.todayIn && s.monthDays + 1 === 20) return '🎉 今月20日目の出勤！';
+    return '';
   }
 
   function setScanMsg(text, isErr) {
@@ -415,6 +560,13 @@
       $('greet').textContent = greeting();
       $('empName').textContent = emp.name;
       $('plLeft').textContent = Number(emp.paidLeaveLeft).toFixed(1);
+      const cheer = buildCheer(emp.stats, emp.paidLeaveLeft);
+      $('cheerIco').textContent = cheer.ico;
+      $('cheerText').textContent = cheer.text;
+      const fortune = todaysFortune(emp.name);
+      $('fortuneLuck').textContent = fortune.luck;
+      $('fortuneItem').textContent = fortune.item;
+      currentStats = emp.stats || null;
       $('leaveDate').value = today();
       setScanMsg('');
       setButtons(true);
@@ -474,7 +626,8 @@
     try {
       const json = await api('record', { token: token, type: type, date: date });
       lastDone = { token: token, at: Date.now() };
-      showResult('ok', DONE_TITLE[type] || '記録しました', json.message);
+      showResult('ok', milestone(type, currentStats) || DONE_TITLE[type] || '記録しました', json.message);
+      confetti();
       setTimeout(resetToScan, 3000);
     } catch (err) {
       if (handleKioskError(err)) return;
