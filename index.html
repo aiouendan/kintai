@@ -396,6 +396,12 @@
       : ['えらい。来ただけでえらい', '出勤ボタン、今日もあなたを待っていました', '本日のあなた、だいたい最高です', 'QRの読み取り、今日も完璧でした']
     ).forEach(t => add(1.5, t));
 
+    // 紙器ことば（鈴木紙器スタンプより）
+    (leaving
+      ? ['納品完了！今日もおつかれさまでした', '本日の業務、検品合格です！', '完璧な梱包みたいな一日でした', '取扱注意。疲れた体はやさしく休めてね', 'ZZZ…今夜はしっかり保管（おやすみ）してください', '完了しました！明日もよろしくお願いします']
+      : ['本日も出荷します！いってらっしゃい', '到着しました！今日もよろしくお願いします', 'まかせて！今日もいい仕事をしましょう', '耐荷重OK！でも無理は禁物です', '天地無用。今日も落ち着いていきましょう', '組み立て完了！今日の準備はばっちりです', 'シンデレラフィット！今日もぴったりの時間です']
+    ).forEach(t => add(2, t));
+
     // いつでも使える言葉
     (leaving
       ? ['今日もありがとう。ゆっくり休んでね', 'おつかれさまでした。また明日', '今日の頑張り、ちゃんと伝わっています']
@@ -420,7 +426,8 @@
     const h = hashStr(name + '|' + today());
     const LUCK = ['大吉', '大吉', '中吉', '中吉', '中吉', '小吉', '小吉', '吉', '吉', '末吉'];
     const ITEM = ['温かいお茶', 'のど飴', 'チョコレート', '青いペン', '深呼吸', 'ハンカチ', 'コーヒー', '笑顔', 'みかん',
-                  'ストレッチ', '付箋', '早めの休憩', 'おにぎり', '好きな曲', '整理整頓', 'あいさつ', '窓の外の景色', '甘いパン'];
+                  'ストレッチ', '付箋', '早めの休憩', 'おにぎり', '好きな曲', '整理整頓', 'あいさつ', '窓の外の景色', '甘いパン',
+                  '段ボール', 'ガムテープ', '緩衝材', 'カッター', '検品スタンプ', '台車'];
     return { luck: LUCK[h % LUCK.length], item: ITEM[(h >>> 8) % ITEM.length] };
   }
 
@@ -447,8 +454,8 @@
   function milestone(type, s) {
     if (!s || type !== '出勤') return '';
     const streak = (s.todayIn ? s.streak : s.streak + 1);
-    if ([5, 10, 20, 30, 50, 100].indexOf(streak) !== -1) return '🎉 ' + streak + '日連続出勤！';
-    if (!s.todayIn && s.monthDays + 1 === 20) return '🎉 今月20日目の出勤！';
+    if ([5, 10, 20, 30, 50, 100].indexOf(streak) !== -1) return '🎉 ' + streak + '日連続出勤！耐荷重OK！';
+    if (!s.todayIn && s.monthDays + 1 === 20) return '🎉 今月20日目！最高！やった！';
     return '';
   }
 
@@ -602,7 +609,17 @@
   }
 
   /* ---------- 打刻送信 ---------- */
-  const DONE_TITLE = { '出勤': '出勤しました', '退勤': 'おつかれさまでした', '有給_全休': '有給を登録しました', '有給_半休': '有給を登録しました' };
+  // 完了画面の見出し（鈴木紙器スタンプの言葉から、毎回ランダム）
+  const DONE_TITLES = {
+    '出勤': ['本日出荷します！', '到着しました！', 'まかせて！', '組み立て完了！'],
+    '退勤': ['納品完了！', '完了しました！', 'おつかれさまです！', '検品合格！'],
+    '有給_全休': ['ZZZ（保管中）', 'ほっこり休んでね'],
+    '有給_半休': ['ほっこり休んでね', 'ZZZ（ちょっと保管中）']
+  };
+  function doneTitle(type) {
+    const list = DONE_TITLES[type] || ['完了しました！'];
+    return list[Math.floor(Math.random() * list.length)];
+  }
 
   async function send(type) {
     if (!currentToken || sending) return;
@@ -626,12 +643,12 @@
     try {
       const json = await api('record', { token: token, type: type, date: date });
       lastDone = { token: token, at: Date.now() };
-      showResult('ok', milestone(type, currentStats) || DONE_TITLE[type] || '記録しました', json.message);
+      showResult('ok', milestone(type, currentStats) || doneTitle(type), json.message);
       confetti();
       setTimeout(resetToScan, 3000);
     } catch (err) {
       if (handleKioskError(err)) return;
-      showResult('err', '記録できませんでした', err.message);
+      showResult('err', 'ガーン…記録できませんでした', err.message);
       setTimeout(resetToScan, 4000);
     }
   }
