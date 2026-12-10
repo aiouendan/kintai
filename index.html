@@ -97,13 +97,20 @@
   }
   .chip b { font-size: 17px; color: var(--ink); font-variant-numeric: tabular-nums; }
 
-  .cheer {
-    display: flex; gap: 12px; align-items: flex-start;
+  .cheer { display: flex; align-items: center; gap: 2px; margin: -6px 0 14px; }
+  .chara { width: 118px; height: 118px; flex: none; object-fit: contain; animation: hop .6s cubic-bezier(.2,1.4,.4,1); }
+  @keyframes hop { from { transform: translateY(14px) scale(.85); opacity: 0; } to { transform: none; opacity: 1; } }
+  .bubble {
+    position: relative; flex: 1; min-width: 0;
     background: var(--card); border: 1px solid var(--line); border-radius: 18px;
-    padding: 14px 16px; margin-bottom: 12px;
+    padding: 13px 15px; box-shadow: 0 8px 20px -14px rgba(22,24,29,.35);
   }
-  .cheer .ico { font-size: 22px; line-height: 1.3; }
-  .cheer p { font-size: 15px; font-weight: 600; line-height: 1.6; }
+  .bubble::before {
+    content: ''; position: absolute; left: -8px; top: 50%; width: 14px; height: 14px; margin-top: -7px;
+    background: var(--card); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line);
+    transform: rotate(45deg);
+  }
+  .bubble p { font-size: 16px; font-weight: 700; line-height: 1.55; }
   .fortune {
     display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;
     font-size: 12px; color: var(--muted);
@@ -235,8 +242,8 @@
     </div>
 
     <div class="cheer">
-      <span id="cheerIco" class="ico"></span>
-      <div>
+      <img id="cheerImg" class="chara" alt="" onerror="this.style.visibility='hidden'">
+      <div class="bubble">
         <p id="cheerText"></p>
         <div class="fortune"><span>今日の運勢 <b id="fortuneLuck"></b></span><span>ラッキー <b id="fortuneItem"></b></span></div>
       </div>
@@ -344,76 +351,72 @@
     const s = stats || {};
     const leaving = !!(s.todayIn && !s.todayOut); // 出勤済みなら、これから退勤する人とみなす
     const pool = [];
-    const add = (w, text) => pool.push([w, text]);
+    const add = (w, img, text) => pool.push([w, img, text]);
+    const go = !leaving;
 
-    // 季節
+    // 季節（イラストつき）
     const season = (mon === 12 || mon <= 2) ? 'winter' : mon <= 5 ? 'spring' : mon === 6 ? 'rainy' : mon <= 8 ? 'summer' : 'autumn';
-    const SEASON = {
-      winter: { ico: '❄️',
-        go:   ['寒い中、来てくれてありがとう。温かくしていきましょう', '空気が乾燥しています。こまめに水分補給を', '手先が冷える季節。無理せずいきましょう'],
-        back: ['寒い中おつかれさま。温かいものでほっとしてください', '日が短い季節です。帰り道に気をつけて', '冷えないうちに、あったかくして帰りましょう'] },
-      spring: { ico: '🌸',
-        go:   ['春の陽気に負けず、今日もいい一日を', '新しい季節。いいスタートを切りましょう'],
-        back: ['季節の変わり目です。ゆっくり休んでくださいね', '春の夕方は気持ちいい。おつかれさまでした'] },
-      rainy:  { ico: '☔️',
-        go:   ['雨の中ありがとう。足元に気をつけて', 'じめじめに負けず、今日もよろしくお願いします'],
-        back: ['湿気で疲れやすい時期。今日はゆっくりと', '雨の日もおつかれさま。気をつけて帰ってね'] },
-      summer: { ico: '☀️',
-        go:   ['暑い中ありがとう。水分補給を忘れずに', '夏バテ注意。こまめに休憩しましょう'],
-        back: ['暑い一日おつかれさま。しっかり水分をとってね', '今日もよく頑張りました。冷たいもので一息を'] },
-      autumn: { ico: '🍁',
-        go:   ['過ごしやすい季節。今日も一日よろしくお願いします', '朝晩冷えてきました。体調に気をつけて'],
-        back: ['秋の夜長、ゆっくり休んでください', '実りの秋。今日の頑張りもきっと実ります'] }
-    };
-    SEASON[season][leaving ? 'back' : 'go'].forEach(t => add(2, t));
+    if (go) {
+      if (season === 'winter') { add(4, 'go_winter', '寒い中ありがとう。温かくしていこうね'); add(2, 'cheer_water', '空気が乾燥しているよ。水分補給を忘れずに！'); }
+      if (season === 'summer') { add(4, 'cheer_water', '暑い中ありがとう。水分補給を忘れずに！'); add(2, 'cheer_break', '夏バテ注意。ひと休みも大切だよ'); }
+      if (season === 'rainy')  { add(4, 'go_rainy', '雨の中ありがとう。足元に気をつけてね'); }
+      if (season === 'spring') { add(2, 'go_egao', 'いい季節！笑顔でスタート！'); }
+      if (season === 'autumn') { add(2, 'go_good_day', '過ごしやすい季節。今日もいい一日にしよう'); }
+    } else {
+      if (season === 'winter') { add(4, 'back_towel', '寒い中おつかれさま。温かいお風呂に入ってね'); add(2, 'back_kiotsukete', '日が短い季節だね。気をつけて帰ってね'); }
+      if (season === 'summer') { add(4, 'back_summer', '暑い中お疲れさま。冷たいもので一息してね'); }
+      if (season === 'rainy')  { add(3, 'back_kiotsukete', '雨の日もおつかれさま。気をつけて帰ってね'); }
+      if (season === 'spring' || season === 'autumn') { add(2, 'back_nonbiri', '季節の変わり目。おうちでのんびりしてね'); }
+    }
 
     // 特別な日・曜日
-    if (mon === 12 && (day === 24 || day === 25)) add(5, leaving ? 'メリークリスマス。素敵な夜を' : 'メリークリスマス。今日もよろしくお願いします');
-    if (mon === 12 && day >= 26) add(5, leaving ? '年の瀬までおつかれさま。今年も本当にありがとう' : '今年もあと少し。ラストスパート、一緒にいきましょう');
-    if (mon === 1 && day <= 7) add(5, leaving ? '新年早々おつかれさまでした' : '今年もよろしくお願いします。いい一年にしましょう');
-    if (wd === 1 && !leaving) add(3, '新しい一週間のスタート。マイペースでいきましょう');
-    if (wd === 5 && leaving) add(4, '今週もおつかれさまでした。いい週末を');
-    if (wd === 0 || wd === 6) add(3, leaving ? '休日の勤務、本当にありがとう' : 'お休みの日にありがとう。とても助かります');
+    if (mon === 12 && (day === 24 || day === 25)) add(6, 'cheer_iikoto', 'メリークリスマス！いいことがありますように');
+    if (mon === 12 && day >= 26) add(6, 'cheer_tasakaru', go ? '今年もあと少し。いつも助かっています' : '今年も本当にありがとう。よいお年を');
+    if (mon === 1 && day <= 7 && go) add(6, 'go_yoroshiku', '今年もよろしくお願いします');
+    if (wd === 1 && go) add(4, 'go_monday', '新しい一週間。一緒に頑張ろう！');
+    if (wd === 5 && !go) { add(5, 'back_friday', '今週もお疲れさま！'); add(3, 'special_holiday', '今週もありがとう。素敵な休日を過ごしてね'); }
+    if (wd === 0 || wd === 6) add(4, go ? 'cheer_tasakaru' : 'back_thanks', go ? 'お休みの日にありがとう。いつも助かっています' : '休日の勤務、本当にありがとう');
 
     // 時間帯
-    if (!leaving && h < 8) add(3, '早くからありがとう。今日もいい一日になりますように');
-    if (leaving && h >= 21) add(4, '遅くまで本当におつかれさま。気をつけて帰ってね');
+    if (go && h < 8) add(5, 'go_early', '早くからありがとう');
+    if (!go && h >= 21) add(6, 'back_late', '遅くまでありがとう。気をつけて帰ってね');
 
     // 勤務実態
-    if (leaving && s.todayHours >= 9) add(7, '今日は' + Math.floor(s.todayHours) + '時間以上。長い一日、本当におつかれさま');
-    else if (leaving && s.todayHours > 0) add(3, '今日は' + fmtHours(s.todayHours) + 'の勤務でした。おつかれさま');
-    if (s.streak >= 5) add(6, leaving ? s.streak + '日連続の勤務、本当におつかれさま' : '今日で' + s.streak + '日連続。無理しすぎないでくださいね');
-    else if (s.streak >= 3 && !leaving) add(3, s.streak + '日連続ありがとう。その調子です');
-    if (s.gapDays >= 4 && !leaving) add(6, 'おかえりなさい。また一緒に頑張りましょう');
-    if (s.monthDays === 0 && !leaving) add(4, '今月初めての出勤。今月もよろしくお願いします');
-    else if (s.monthDays >= 15) add(3, '今月はもう' + s.monthDays + '日。いつも支えてくれてありがとう');
-    if (s.monthOvertime >= 20) add(6, '今月は残業が' + Math.round(s.monthOvertime) + '時間。しっかり休んでくださいね');
-    if (paidLeaveLeft >= 10 && !leaving) add(2, '有給があと' + Number(paidLeaveLeft).toFixed(1) + '日。たまにはリフレッシュも大切です');
+    if (!go && s.todayHours >= 9) add(8, 'back_daikatsuyaku', '今日は' + Math.floor(s.todayHours) + '時間以上。今日も大活躍だったね');
+    else if (!go && s.todayHours > 0) add(3, 'back_yoku', '今日は' + fmtHours(s.todayHours) + '。よく頑張ったね');
+    if (s.streak >= 5) add(7, go ? 'cheer_muri' : 'back_overtime', go ? '今日で' + s.streak + '日連続。無理しないでね' : s.streak + '日連続の勤務、ゆっくり休んでね');
+    else if (s.streak >= 3 && go) add(3, 'cheer_ouen', s.streak + '日連続ありがとう。応援しているよ！');
+    if (s.gapDays >= 4 && go) add(8, 'go_welcome', 'おかえりなさい！元気な顔が見られてうれしい！');
+    if (s.monthDays === 0 && go) add(4, 'go_yoroshiku', '今月もよろしくお願いします');
+    else if (s.monthDays >= 15) add(3, 'cheer_tasakaru', '今月はもう' + s.monthDays + '日。いつも助かっています');
+    if (s.monthOvertime >= 20) add(7, go ? 'cheer_break' : 'back_overtime', '今月は残業が' + Math.round(s.monthOvertime) + '時間。' + (go ? 'ひと休みも大切だよ' : 'ゆっくり休んでね'));
+    if (paidLeaveLeft >= 10 && go) add(2, 'special_holiday', '有給があと' + Number(paidLeaveLeft).toFixed(1) + '日。たまには休日を楽しんでね');
 
-    // ゆるい一言（Fun）
-    (leaving
-      ? ['退勤ボタンを押す瞬間、今日いちばんいい顔してます', '今日の仕事はここまで。続きは明日の自分におまかせ', 'おつかれさまでした。今日のごはん、少し豪華にしてもいい日です', '本日の任務、完了。かっこよかったです']
-      : ['えらい。来ただけでえらい', '出勤ボタン、今日もあなたを待っていました', '本日のあなた、だいたい最高です', 'QRの読み取り、今日も完璧でした']
-    ).forEach(t => add(1.5, t));
-
-    // 紙器ことば（鈴木紙器スタンプより）
-    (leaving
-      ? ['納品完了！今日もおつかれさまでした', '本日の業務、検品合格です！', '完璧な梱包みたいな一日でした', '取扱注意。疲れた体はやさしく休めてね', 'ZZZ…今夜はしっかり保管（おやすみ）してください', '完了しました！明日もよろしくお願いします']
-      : ['本日も出荷します！いってらっしゃい', '到着しました！今日もよろしくお願いします', 'まかせて！今日もいい仕事をしましょう', '耐荷重OK！でも無理は禁物です', '天地無用。今日も落ち着いていきましょう', '組み立て完了！今日の準備はばっちりです', 'シンデレラフィット！今日もぴったりの時間です']
-    ).forEach(t => add(2, t));
-
-    // いつでも使える言葉
-    (leaving
-      ? ['今日もありがとう。ゆっくり休んでね', 'おつかれさまでした。また明日', '今日の頑張り、ちゃんと伝わっています']
-      : ['今日もよろしくお願いします', 'いてくれると心強い。今日も一日よろしく', 'いい一日になりますように']
-    ).forEach(t => add(1, t));
+    // いつもの挨拶（イラストの対になっている言葉）
+    (go ? [
+      ['go_normal', 'おはようございます！'], ['go_ohayo', 'おはよう！'], ['go_yoroshiku', '今日もよろしくお願いします'],
+      ['go_ganbatte', '今日も頑張ってね！'], ['go_genki', '今日も元気にいこう！'], ['go_aete', '今日も会えてうれしいな'],
+      ['go_safe', '今日も一日ご安全に！'], ['go_egao', '笑顔でスタート！'], ['go_good_day', '今日もいい一日にしよう'],
+      ['go_monday', '一緒に頑張ろう！'], ['go_yukkuri', '慌てず、ゆっくりいこう'], ['go_tayori', '今日も頼りにしています'],
+      ['go_muri_sezu', '無理せず頑張ってね'], ['go_welcome', '元気な顔が見られてうれしい！'],
+      ['cheer_ganbatte', '頑張ってね！'], ['cheer_ouen', '応援しているよ！'], ['cheer_fight', 'ファイト！'],
+      ['cheer_daijobu', '大丈夫、大丈夫！'], ['cheer_anzen', '安全第一だよ！'], ['cheer_teinei', '焦らず丁寧にね'],
+      ['cheer_team', 'チームワークで頑張ろう！'], ['cheer_egao', '笑顔が一番！'], ['cheer_iikoto', 'いいことがありますように'],
+      ['cheer_mikata', '今日もあなたを応援しています'], ['cheer_arigato', 'いつもありがとう！']
+    ] : [
+      ['back_otsukare', 'お疲れさまです！'], ['back_today', '今日もお疲れさま！'], ['back_thanks', '今日もありがとう'],
+      ['back_kiotsukete', '気をつけて帰ってね'], ['back_overtime', 'ゆっくり休んでね'], ['back_ashita', 'また明日ね！'],
+      ['back_yoku', '今日もよく頑張ったね'], ['back_done', 'お仕事終了！'], ['back_onaka', 'お腹すいたね！'],
+      ['back_nonbiri', 'おうちでのんびりしてね'], ['back_daikatsuyaku', '今日も大活躍だったね'], ['back_towel', '温かいお風呂に入ってね'],
+      ['back_normal', '明日も笑顔で会おうね'], ['cheer_arigato', 'いつもありがとう！'], ['cheer_tasakaru', 'いつも助かっています']
+    ]).forEach(p => add(1, p[0], p[1]));
 
     // 重み付きでランダムに1つ選ぶ
     const total = pool.reduce((a, p) => a + p[0], 0);
     let r = Math.random() * total;
-    let text = pool[0][1];
-    for (const p of pool) { if ((r -= p[0]) < 0) { text = p[1]; break; } }
-    return { ico: SEASON[season].ico, text: text };
+    let pick = pool[0];
+    for (const p of pool) { if ((r -= p[0]) < 0) { pick = p; break; } }
+    return { img: 'img/' + pick[1] + '.png', text: pick[2] };
   }
 
   /* ---------- 今日の運勢（名前と日付で決まるので、同じ日は何度読んでも同じ） ---------- */
@@ -568,7 +571,10 @@
       $('empName').textContent = emp.name;
       $('plLeft').textContent = Number(emp.paidLeaveLeft).toFixed(1);
       const cheer = buildCheer(emp.stats, emp.paidLeaveLeft);
-      $('cheerIco').textContent = cheer.ico;
+      const ci = $('cheerImg');
+      ci.style.visibility = '';
+      ci.src = cheer.img;
+      ci.style.animation = 'none'; void ci.offsetWidth; ci.style.animation = '';
       $('cheerText').textContent = cheer.text;
       const fortune = todaysFortune(emp.name);
       $('fortuneLuck').textContent = fortune.luck;
