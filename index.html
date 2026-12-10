@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="robots" content="noindex">
+<title>勤怠打刻</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Hiragino Sans", "Noto Sans JP", sans-serif;
+    margin: 0; background: #0f172a; color: #fff; text-align: center;
+    -webkit-user-select: none; user-select: none;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .screen { display: none; padding: 24px; }
+  .screen.active { display: block; }
+
+  #clock { font-size: 64px; font-weight: bold; margin: 8px 0 0; letter-spacing: 2px; }
+  #date  { font-size: 22px; color: #94a3b8; margin-bottom: 8px; }
+  .guide { font-size: 24px; margin: 8px 0; }
+
+  #reader {
+    width: 380px; max-width: 90vw; margin: 16px auto;
+    border-radius: 12px; overflow: hidden; background: #000;
+  }
+  #scanMsg { font-size: 22px; min-height: 32px; padding: 0 12px; }
+
+  h2 { font-size: 40px; margin: 16px 0 4px; }
+  .sub { font-size: 20px; color: #cbd5e1; line-height: 1.6; }
+
+  .btns {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+    max-width: 680px; margin: 24px auto;
+  }
+  button, .photo {
+    font-size: 30px; padding: 30px; border: 0; border-radius: 16px;
+    color: #fff; font-weight: bold; cursor: pointer; font-family: inherit;
+  }
+  button:active { transform: scale(0.97); }
+  button:disabled { opacity: .4; }
+  .in  { background: #16a34a; }
+  .out { background: #2563eb; }
+  .pl  { background: #d97706; font-size: 24px; }
+  .cancel { background: #475569; grid-column: span 2; font-size: 20px; padding: 16px; }
+  .small { background: #475569; font-size: 18px; padding: 12px 24px; margin: 8px 4px; }
+  .photo { display: inline-block; background: #0ea5e9; font-size: 22px; padding: 16px 28px; margin: 8px 4px; }
+  .leave { grid-column: span 2; font-size: 20px; }
+  .leave input { font-size: 22px; padding: 4px 8px; border-radius: 8px; border: 0; }
+
+  #countdown { color: #94a3b8; font-size: 18px; }
+  .msg { font-size: 30px; margin-top: 80px; line-height: 1.6; padding: 0 16px; }
+  .err { color: #fca5a5; }
+  .ok  { color: #86efac; }
+
+  #keyInput {
+    font-size: 28px; padding: 12px; width: 320px; max-width: 90vw; text-align: center;
+    border-radius: 12px; border: 0; letter-spacing: 2px; text-transform: uppercase;
+    -webkit-user-select: text; user-select: text;
+  }
+</style>
+</head>
+<body>
+
+<!-- 端末登録画面 -->
+<div id="setup" class="screen">
+  <h2 style="font-size:30px">端末の登録</h2>
+  <p class="sub">
+    管理者がスプレッドシートのメニュー<br>
+    「タブレット用の端末キーを表示する」で確認したキーを入力してください。
+  </p>
+  <p><input id="keyInput" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters"></p>
+  <button class="in" style="font-size:24px;padding:18px 48px" onclick="saveKey()">登録する</button>
+  <p id="setupMsg" class="sub"></p>
+</div>
+
+<!-- 待ち受け（QR読み取り）画面 -->
+<div id="scan" class="screen">
+  <div id="clock" title="5回タップで端末登録を解除"></div>
+  <div id="date"></div>
+  <p class="guide">QRコードをカメラにかざしてください</p>
+  <div id="reader"></div>
+  <p id="scanMsg"></p>
+  <div>
+    <button id="retryBtn" class="small" style="display:none" onclick="startCamera()">カメラを再起動</button>
+    <label id="photoBtn" class="photo" style="display:none">
+      📷 撮影して読み取る
+      <input type="file" id="photoInput" accept="image/*" hidden>
+    </label>
+  </div>
+</div>
+
+<!-- 打刻種別の選択画面 -->
+<div id="action" class="screen">
+  <h2><span id="empName"></span> さん</h2>
+  <p class="sub">有給残：<span id="plLeft"></span> 日</p>
+  <div class="btns">
+    <button class="in"  onclick="send('出勤')">出勤</button>
+    <button class="out" onclick="send('退勤')">退勤</button>
+    <button class="pl"  onclick="send('有給_全休')">有給（全休）</button>
+    <button class="pl"  onclick="send('有給_半休')">有給（半休）</button>
+    <label class="leave">有給の対象日：<input type="date" id="leaveDate"></label>
+    <button class="cancel" onclick="resetToScan()">キャンセル</button>
+  </div>
+  <p id="countdown"></p>
+</div>
+
+<!-- 結果表示画面 -->
+<div id="result" class="screen">
+  <p id="resultMsg" class="msg"></p>
+</div>
+
+<script>
+  /* ===================== 設定 ===================== */
+  // ★ Apps Script の「ウェブアプリ」URL（…/exec）に書き換えてください
+  const GAS_URL = 'https://script.google.com/macros/s/AKfycbyqwTHAEqeKuaCzPP_fjX-p40qKuSAzUtv0X0YeI0EtJQrufja9hPPGAXJNTIEMV0sV/exec';
+
+  // タブレットのインカメラ = 'user' ／ 後ろ向きのカメラ = 'environment'
+  const CAMERA_FACING = 'user';
+
+  const IDLE_SECONDS = 20;    // 選択画面で操作がないとき待ち受けに戻る秒数
+  const SAME_CARD_MS = 8000;  // 打刻直後に同じカードを無視する時間
+  const KEY_STORE = 'kintai_kiosk_key';
+  /* ================================================ */
+
+  const $ = id => document.getElementById(id);
+
+  let currentToken = null, busy = false, sending = false;
+  let idleTimer = null, cdTimer = null;
+  let scanner = null;
+  let lastDone = { token: null, at: 0 };
+
+  /* ---------- 共通 ---------- */
+  function show(id) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+  }
+  function isScanScreen() { return $('scan').classList.contains('active'); }
+
+  function today() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function tick() {
+    const now = new Date();
+    $('clock').textContent = now.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    $('date').textContent = now.toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+  }
+  tick();
+  setInterval(tick, 1000);
+
+  function setScanMsg(text, cls) {
+    $('scanMsg').className = cls || '';
+    $('scanMsg').textContent = text || '';
+  }
+
+  /* ---------- API呼び出し ---------- */
+  // Content-Type を text/plain にすると、ブラウザの事前確認（CORSのプリフライト）が発生しない
+  async function api(action, params) {
+    const body = Object.assign({ action: action, kioskKey: localStorage.getItem(KEY_STORE) || '' }, params || {});
+    let res;
+    try {
+      res = await fetch(GAS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(body)
+      });
+    } catch (e) {
+      throw new Error('サーバーに接続できません。ネットワークを確認してください。');
+    }
+    let json;
+    try {
+      json = await res.json();
+    } catch (e) {
+      throw new Error('サーバーの応答が不正です（ウェブアプリの公開設定が「全員」になっているか確認してください）。');
+    }
+    if (!json.ok) {
+      const err = new Error(json.error || 'エラーが発生しました。');
+      err.code = json.code || '';
+      throw err;
+    }
+    return json;
+  }
+
+  function handleKioskError(err) {
+    if (err && err.code === 'BAD_KIOSK') {
+      localStorage.removeItem(KEY_STORE);
+      goSetup('端末キーが無効になりました。再登録してください。');
+      return true;
+    }
+    return false;
+  }
+
+  /* ---------- 端末登録 ---------- */
+  function goSetup(msg) {
+    stopCamera();
+    resetTimers();
+    $('setupMsg').className = 'sub err';
+    $('setupMsg').textContent = msg || '';
+    $('keyInput').value = '';
+    show('setup');
+  }
+
+  async function saveKey() {
+    const key = $('keyInput').value.trim().toUpperCase();
+    if (!key) return;
+    localStorage.setItem(KEY_STORE, key);
+    $('setupMsg').className = 'sub';
+    $('setupMsg').textContent = '確認中…';
+    try {
+      await api('ping');
+      startKiosk();
+    } catch (err) {
+      localStorage.removeItem(KEY_STORE);
+      $('setupMsg').className = 'sub err';
+      $('setupMsg').textContent = err.code === 'BAD_KIOSK' ? '端末キーが正しくありません。' : err.message;
+    }
+  }
+  $('keyInput').addEventListener('keydown', e => { if (e.key === 'Enter') saveKey(); });
+
+  // 時計を5回続けてタップすると端末登録を解除
+  let clockTaps = 0, clockTapTimer = null;
+  $('clock').addEventListener('click', () => {
+    clockTaps++;
+    clearTimeout(clockTapTimer);
+    clockTapTimer = setTimeout(() => { clockTaps = 0; }, 3000);
+    if (clockTaps >= 5) {
+      clockTaps = 0;
+      if (confirm('この端末の登録を解除しますか？')) {
+        localStorage.removeItem(KEY_STORE);
+        goSetup('');
+      }
+    }
+  });
+
+  /* ---------- QR読み取り → 本人確認 ---------- */
+  async function onToken(token) {
+    token = String(token || '').trim();
+    if (!token || busy || !isScanScreen()) return;
+    if (token === lastDone.token && Date.now() - lastDone.at < SAME_CARD_MS) return;
+
+    busy = true;
+    setScanMsg('確認中…');
+    try {
+      const json = await api('verify', { token: token });
+      const emp = json.data;
+      currentToken = token;
+      $('empName').textContent = emp.name;
+      $('plLeft').textContent = Number(emp.paidLeaveLeft).toFixed(1);
+      $('leaveDate').value = today();
+      setScanMsg('');
+      setButtons(true);
+      show('action');
+      startIdleTimeout();
+    } catch (err) {
+      if (handleKioskError(err)) { busy = false; return; }
+      setScanMsg(err.message, 'err');
+      setTimeout(() => { setScanMsg(''); busy = false; }, 2500);
+    }
+  }
+
+  /* ---------- 選択画面のタイムアウト ---------- */
+  function resetTimers() {
+    clearInterval(cdTimer);
+    clearTimeout(idleTimer);
+  }
+
+  function startIdleTimeout() {
+    let sec = IDLE_SECONDS;
+    resetTimers();
+    $('countdown').textContent = sec + '秒で待ち受け画面に戻ります';
+    cdTimer = setInterval(() => {
+      sec--;
+      $('countdown').textContent = sec + '秒で待ち受け画面に戻ります';
+    }, 1000);
+    idleTimer = setTimeout(resetToScan, IDLE_SECONDS * 1000);
+  }
+  $('leaveDate').addEventListener('focus', startIdleTimeout);
+  $('leaveDate').addEventListener('change', startIdleTimeout);
+
+  function setButtons(enabled) {
+    document.querySelectorAll('#action button').forEach(b => b.disabled = !enabled);
+  }
+
+  /* ---------- 打刻送信 ---------- */
+  async function send(type) {
+    if (!currentToken || sending) return;
+    sending = true;
+    resetTimers();
+    setButtons(false);
+
+    const isLeave = type.indexOf('有給') !== -1;
+    const date = isLeave ? $('leaveDate').value : '';
+    if (isLeave && !date) {
+      alert('有給の対象日を選んでください。');
+      sending = false;
+      setButtons(true);
+      startIdleTimeout();
+      return;
+    }
+
+    const token = currentToken;
+    $('resultMsg').className = 'msg';
+    $('resultMsg').textContent = '記録中…';
+    show('result');
+
+    try {
+      const json = await api('record', { token: token, type: type, date: date });
+      lastDone = { token: token, at: Date.now() };
+      $('resultMsg').className = 'msg ok';
+      $('resultMsg').textContent = json.message;
+      setTimeout(resetToScan, 3000);
+    } catch (err) {
+      if (handleKioskError(err)) return;
+      $('resultMsg').className = 'msg err';
+      $('resultMsg').textContent = 'エラー：' + err.message;
+      setTimeout(resetToScan, 4000);
+    }
+  }
+
+  function resetToScan() {
+    resetTimers();
+    currentToken = null;
+    busy = false;
+    sending = false;
+    setScanMsg('');
+    show('scan');
+  }
+
+  /* ---------- カメラ ---------- */
+  function startCamera() {
+    $('retryBtn').style.display = 'none';
+    setScanMsg('カメラを起動しています…');
+
+    const begin = () => scanner.start(
+      { facingMode: CAMERA_FACING },
+      { fps: 10, qrbox: { width: 240, height: 240 } },
+      text => onToken(text),
+      () => {}
+    ).then(() => {
+      setScanMsg('');
+      $('photoBtn').style.display = 'none';
+    }).catch(err => {
+      console.log('camera error:', err);
+      setScanMsg('カメラを起動できませんでした。カメラの使用を許可して「カメラを再起動」を押すか、撮影して読み取ってください。', 'err');
+      $('retryBtn').style.display = 'inline-block';
+      $('photoBtn').style.display = 'inline-block';
+    });
+
+    if (!scanner) scanner = new Html5Qrcode('reader');
+    if (scanner.isScanning) {
+      scanner.stop().then(begin).catch(begin);
+    } else {
+      begin();
+    }
+  }
+
+  function stopCamera() {
+    if (scanner && scanner.isScanning) scanner.stop().catch(() => {});
+  }
+
+  // カメラ映像が使えない場合の予備：撮影した写真から読み取る
+  $('photoInput').setAttribute('capture', CAMERA_FACING);
+  $('photoInput').addEventListener('change', e => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    setScanMsg('読み取り中…');
+    if (!scanner) scanner = new Html5Qrcode('reader');
+    scanner.scanFile(file, false)
+      .then(text => { setScanMsg(''); onToken(text); })
+      .catch(() => setScanMsg('QRコードが見つかりませんでした。カードを大きく、ピントを合わせて撮り直してください。', 'err'))
+      .finally(() => { e.target.value = ''; });
+  });
+
+  /* ---------- ハンディスキャナ（キーボードとして入力されるタイプ）対応 ---------- */
+  let buf = '', lastKey = 0;
+  document.addEventListener('keydown', e => {
+    if (!isScanScreen()) return;
+    const now = Date.now();
+    if (now - lastKey > 100) buf = '';
+    lastKey = now;
+    if (e.key === 'Enter') {
+      if (buf.length > 10) onToken(buf);
+      buf = '';
+    } else if (e.key.length === 1) {
+      buf += e.key;
+    }
+  });
+
+  /* ---------- 画面を消さない（対応ブラウザのみ） ---------- */
+  async function keepAwake() {
+    try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && $('scan').classList.contains('active')) keepAwake();
+  });
+
+  /* ---------- 起動 ---------- */
+  function startKiosk() {
+    show('scan');
+    startCamera();
+    keepAwake();
+  }
+
+  async function init() {
+    // URL の #key=XXXX で登録できるようにする（登録後はURLから消す）
+    const m = location.hash.match(/key=([^&]+)/);
+    if (m) {
+      localStorage.setItem(KEY_STORE, decodeURIComponent(m[1]).trim().toUpperCase());
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+
+    if (!localStorage.getItem(KEY_STORE)) {
+      goSetup('');
+      return;
+    }
+
+    try {
+      await api('ping');
+      startKiosk();
+    } catch (err) {
+      if (handleKioskError(err)) {
+        return;
+      }
+      // 通信エラーの場合も画面は起動しておく（打刻時に再度通信する）
+      startKiosk();
+      setScanMsg(err.message, 'err');
+    }
+  }
+
+  init();
+</script>
+</body>
+</html>
