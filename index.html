@@ -208,18 +208,18 @@
   <!-- 端末登録 -->
   <section id="setup" class="screen">
     <div class="setup">
-      <p class="eyebrow">KINTAI · SETUP</p>
+      <p class="eyebrow">KINTAI · SETUP · 20261225-R1</p>
       <h1>この端末を登録</h1>
       <p class="muted">スプレッドシートの「★勤怠管理メニュー」→「タブレット用の端末キーを表示する」で確認したキーを入力してください。</p>
-      <input id="keyInput" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
-      <button class="btn-primary" onclick="saveKey()">登録する</button>
-      <p id="setupMsg" class="note" style="margin-top:14px"></p>
+      <input type="password" aria-label="端末キー" id="keyInput" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <button id="register" class="btn-primary" onclick="saveKey()">登録する</button>
+      <small>接続先　…CZ9LsXp-MQ / exec</small><p role="status" id="setupMsg" class="note" style="margin-top:14px"></p>
     </div>
   </section>
 
   <!-- 待ち受け -->
   <section id="scan" class="screen">
-    <header class="clock-wrap">
+    <header class="clock-wrap"><small class="muted">20261225-R1</small>
       <div id="date" class="date"></div>
       <div id="clock" class="clock" title="5回タップで端末登録を解除"></div>
     </header>
@@ -295,14 +295,14 @@
 <script>
   /* ===================== 設定 ===================== */
   // ★ Apps Script の「ウェブアプリ」URL（…/exec）
-  const GAS_URL = 'https://script.google.com/macros/s/AKfycbyqwTHAEqeKuaCzPP_fjX-p40qKuSAzUtv0X0YeI0EtJQrufja9hPPGAXJNTIEMV0sV/exec';
+  const GAS_URL = 'https://script.google.com/macros/s/AKfycbw1vVc6vtY6pNH3A65CxJhh9DWNhQZ_It-n8hCvfE_SObXWZJVzfZB6ckCZ9LsXp-MQ/exec';
 
   // タブレットのインカメラ = 'user' ／ 後ろ向きのカメラ = 'environment'
   const CAMERA_FACING = 'environment';
 
   const IDLE_SECONDS = 20;    // 選択画面で操作がないとき待ち受けに戻る秒数
   const SAME_CARD_MS = 8000;  // 打刻直後に同じカードを無視する時間
-  const KEY_STORE = 'kintai_kiosk_key';
+  const KEY_STORE = 'kintai:/kintai/:' + GAS_URL.split('/').at(-2);
   /* ================================================ */
 
   const $ = id => document.getElementById(id);
@@ -502,65 +502,98 @@
 
   /* ---------- API呼び出し ---------- */
   // Content-Type を text/plain にすると、ブラウザの事前確認（CORSのプリフライト）が発生しない
-  async function api(action, params) {
-    const body = Object.assign({ action: action, kioskKey: localStorage.getItem(KEY_STORE) || '' }, params || {});
-    let res;
+  let activeKey = '', checking = false;
+  async function api(action, params = {}, kioskKey = activeKey) {
+    if (!kioskKey) throw new Error('端末を再登録してください。');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), action === 'record' ? 90000 : 30000);
+    let res, raw;
     try {
       res = await fetch(GAS_URL, {
-        method: 'POST',
+        method: 'POST', mode: 'cors', credentials: 'omit', redirect: 'follow',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(body)
+        body: JSON.stringify({ ...params, action, kioskKey }),
+        signal: controller.signal
       });
+      raw = await res.text();
     } catch (e) {
-      throw new Error('サーバーに接続できません。ネットワークを確認してください。');
-    }
+      throw new Error(action + (controller.signal.aborted ? ' が時間切れです。' : ' の通信に失敗しました。回線・公開設定・CORSを確認してください。'));
+    } finally { clearTimeout(timer); }
+    if (!res.ok) throw new Error(action + ' HTTP ' + res.status + '　公開設定と接続先を確認してください。');
     let json;
-    try {
-      json = await res.json();
-    } catch (e) {
-      throw new Error('サーバーの応答が不正です（ウェブアプリの公開設定が「全員」になっているか確認してください）。');
-    }
+    try { json = JSON.parse(raw); }
+    catch { throw new Error(action + ' の応答がJSONではありません。GASの公開範囲とログイン要求を確認してください。'); }
+    if (!json || typeof json.ok !== 'boolean') throw new Error(action + ' の応答形式が異なります。');
     if (!json.ok) {
-      const err = new Error(json.error || 'エラーが発生しました。');
-      err.code = json.code || '';
+      const err = new Error(json.error || 'GASでエラーが発生しました。');
+      err.code = json.code;
       throw err;
     }
+    if (action === 'verify' && typeof json.data?.name !== 'string') throw new Error('社員情報を確認できません。');
     return json;
   }
 
-  function handleKioskError(err) {
-    if (err && err.code === 'BAD_KIOSK') {
-      localStorage.removeItem(KEY_STORE);
-      goSetup('端末キーが無効になりました。再登録してください。');
-      return true;
-    }
-    return false;
+  function forgetKey() {
+    activeKey = '';
+    try { localStorage.removeItem(KEY_STORE); }
+    catch { return '保存データを削除できません。サイトデータを消去してください。'; }
+    return '';
   }
 
-  /* ---------- 端末登録 ---------- */
+  function handleKioskError(err) {
+    if (err.code !== 'BAD_KIOSK') return false;
+    goSetup(forgetKey() || '端末キーが無効です。再登録してください。');
+    return true;
+  }
+
   function goSetup(msg) {
     stopCamera();
     resetTimers();
+    clearTimeout(resultTimer);
+    busy = sending = false;
+    currentToken = currentEmp = currentStats = null;
+    activeKey = '';
     $('setupMsg').className = 'note err';
     $('setupMsg').textContent = msg || '';
     $('keyInput').value = '';
     show('setup');
   }
 
-  async function saveKey() {
-    const key = $('keyInput').value.trim().toUpperCase();
-    if (!key) return;
-    localStorage.setItem(KEY_STORE, key);
-    $('setupMsg').className = 'note';
-    $('setupMsg').textContent = '確認中…';
-    try {
-      await api('ping');
-      startKiosk();
-    } catch (err) {
-      localStorage.removeItem(KEY_STORE);
-      $('setupMsg').className = 'note err';
-      $('setupMsg').textContent = err.code === 'BAD_KIOSK' ? '端末キーが正しくありません。' : err.message;
+  async function saveKey(value = $('keyInput').value, fromStorage = false) {
+    if (checking) return;
+    const key = value.normalize('NFKC').trim().toUpperCase()
+      .replace(/[‐‑‒–—−ー]/g,'-').replace(/\s/g,'')
+      .replace(/^([A-F0-9]{4})([A-F0-9]{4})([A-F0-9]{4})$/, '$1-$2-$3');
+    if (!/^[A-F0-9]{4}(-[A-F0-9]{4}){2}$/.test(key)) {
+      goSetup('端末キーは0〜9とA〜Fの12文字です。ハイフンは省略できます。');
+      return;
     }
+    checking = true;
+    $('register').disabled = $('keyInput').disabled = true;
+    $('setupMsg').className = 'note';
+    $('setupMsg').textContent = '端末キーを確認中…';
+    try {
+      await api('ping', {}, key);
+      if (!fromStorage) {
+        try {
+          localStorage.setItem(KEY_STORE, key);
+          if (localStorage.getItem(KEY_STORE) !== key) throw new Error();
+        } catch { throw new Error('認証済みですが保存できません。サイトデータの保存を許可してください。'); }
+      }
+      activeKey = key;
+      $('keyInput').value = '';
+      $('setupMsg').textContent = '';
+    } catch (err) {
+      if (err.code === 'BAD_KIOSK') {
+        const warning = fromStorage ? forgetKey() : '';
+        goSetup(warning || '端末キーが正しくありません（BAD_KIOSK）。対象シートのキーを確認してください。');
+      } else goSetup(err.message + (fromStorage ? ' 再読込で再確認します。' : ''));
+      return;
+    } finally {
+      checking = false;
+      $('register').disabled = $('keyInput').disabled = false;
+    }
+    startKiosk();
   }
   $('keyInput').addEventListener('keydown', e => { if (e.key === 'Enter') saveKey(); });
 
@@ -573,8 +606,7 @@
     if (clockTaps >= 5) {
       clockTaps = 0;
       if (confirm('この端末の登録を解除しますか？')) {
-        localStorage.removeItem(KEY_STORE);
-        goSetup('');
+        if (!busy && !sending) goSetup(forgetKey());
       }
     }
   });
@@ -659,11 +691,13 @@
       return;
     }
 
+    let recorded = false;
     const token = currentToken;
     showResult('wait', '記録しています…', '');
 
     try {
       const json = await api('record', { token: token, type: type, date: date });
+      recorded = true;
       lastDone = { token: token, at: Date.now() };
       const cheer = buildCheer(type, currentStats, currentEmp ? currentEmp.paidLeaveLeft : 0);
       cheer.name = currentEmp ? currentEmp.name : '';
@@ -672,8 +706,9 @@
       resultTimer = setTimeout(resetToScan, 6000);
     } catch (err) {
       if (handleKioskError(err)) return;
-      showResult('err', '記録できませんでした', err.message);
-      resultTimer = setTimeout(resetToScan, 4000);
+      if (recorded) showResult('ok', doneTitle(type), '記録済みです。');
+      else showResult('err', '記録結果を確認してください', err.message + ' 再送前に「打刻ログ」を確認してください。');
+      resultTimer = setTimeout(resetToScan, 10000);
     }
   }
 
@@ -762,36 +797,30 @@
   /* ---------- 起動 ---------- */
   function startKiosk() {
     show('scan');
-    startCamera();
+    if (typeof Html5Qrcode === 'undefined') setScanMsg('カメラ用ライブラリが読み込めません。再読み込みしてください。', true);
+    else startCamera();
     keepAwake();
   }
 
-  async function init() {
-    // URL の #key=XXXX で登録できるようにする（登録後はURLから消す）
-    const m = location.hash.match(/key=([^&]+)/);
-    if (m) {
-      localStorage.setItem(KEY_STORE, decodeURIComponent(m[1]).trim().toUpperCase());
-      history.replaceState(null, '', location.pathname + location.search);
+  function init() {
+    goSetup('');
+    const keys = location.hash.slice(1).split('&').filter(p => p.startsWith('key='));
+    if (keys.length) {
+      try {
+        history.replaceState(null, '', location.pathname + location.search);
+        if (keys.length !== 1) throw new Error();
+        return saveKey(decodeURIComponent(keys[0].slice(4)));
+      } catch { return goSetup('登録URLが無効です。手入力してください。'); }
     }
-
-    if (!localStorage.getItem(KEY_STORE)) {
-      goSetup('');
-      return;
-    }
-
     try {
-      await api('ping');
-      startKiosk();
-    } catch (err) {
-      if (handleKioskError(err)) {
-        return;
-      }
-      // 通信エラーの場合も画面は起動しておく（打刻時に再度通信する）
-      startKiosk();
-      setScanMsg(err.message, true);
-    }
+      const saved = localStorage.getItem(KEY_STORE);
+      if (saved) return saveKey(saved, true);
+    } catch { goSetup('サイトデータの保存を許可してください。'); }
   }
 
+  window.addEventListener('hashchange', () => {
+    if (/(^#|&)key=/.test(location.hash) && !sending && !checking && !busy) init();
+  });
   init();
 </script>
 </body>
